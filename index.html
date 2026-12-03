@@ -545,7 +545,9 @@ function lerFormulario() {
 async function confirmarEAdicionar(e, noMapa) {
   const quem = e.nome || e.endereco;
   const onde = noMapa ? " no ponto marcado no mapa" : (e.lat == null ? "\n(ainda sem localização)" : "");
-  const grupo = noGrupo() ? "\n\nEla vai aparecer para todos do grupo." : "";
+  const grupo = noGrupo() ? "\n\nEla vai aparecer para todos do grupo."
+    : servidor() ? "\n\n⚠️ Você ainda NÃO entrou na lista do grupo: ela ficará só neste aparelho. Para ir para a lista de todos, toque em Cancelar e entre com o código do grupo lá no topo."
+    : "";
   if (!await perguntar(`Adicionar a entrega de ${quem}${onde}?${grupo}`, "Sim, adicionar")) { status("Nada foi adicionado."); return false; }
   dados.entregas.push(e);
   fNome.value = fEnd.value = fObs.value = fLocal.value = "";
@@ -771,12 +773,20 @@ document.getElementById("seguir").onclick = () => vigia ? pararSeguir() : comeca
 document.getElementById("gEntrar").onclick = async () => {
   const c = document.getElementById("gCodigo").value.trim();
   if (!c) return avisar("Digite o código do grupo.");
-  const proprias = dados.entregas.length;
-  if (proprias && !await perguntar(`Este aparelho tem ${proprias} entrega(s) só dele. Ao entrar no grupo, a lista daqui será trocada pela lista do grupo.\n\nSe quiser guardar, toque em Cancelar e use "Baixar planilha" antes.`, "Entrar mesmo assim")) return;
+  const proprias = dados.entregas.slice();
+  let enviarProprias = false;
+  if (proprias.length) {
+    enviarProprias = await perguntar(`Este aparelho tem ${proprias.length} entrega(s) que ainda não estão na lista do grupo (${proprias.map(e => e.nome || e.endereco).join(", ")}).\n\nEnviar para a lista do grupo?`, "Sim, enviar", "Não, descartar");
+  }
   dados.codigo = c;
   status("Entrando na lista do grupo…");
   try {
     await remoto("listar");
+    if (enviarProprias) {
+      const jaTem = new Set(dados.entregas.map(e => e.id));
+      const novas = proprias.filter(e => !jaTem.has(e.id)).map(e => Object.assign({}, e, { feita: false }));
+      if (novas.length) await remoto("adicionar", { entregas: novas });
+    }
     document.getElementById("gCodigo").value = "";
     salvar(); desenharGrupo(); desenhar(true);
     status("Pronto: você está na lista do grupo.");
