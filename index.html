@@ -774,6 +774,7 @@ document.getElementById("gEntrar").onclick = async () => {
   const c = document.getElementById("gCodigo").value.trim();
   if (!c) return avisar("Digite o código do grupo.");
   const proprias = dados.entregas.slice();
+  const partidaLocal = dados.partida;
   let enviarProprias = false;
   if (proprias.length) {
     enviarProprias = await perguntar(`Este aparelho tem ${proprias.length} entrega(s) que ainda não estão na lista do grupo (${proprias.map(e => e.nome || e.endereco).join(", ")}).\n\nEnviar para a lista do grupo?`, "Sim, enviar", "Não, descartar");
@@ -787,6 +788,8 @@ document.getElementById("gEntrar").onclick = async () => {
       const novas = proprias.filter(e => !jaTem.has(e.id)).map(e => Object.assign({}, e, { feita: false }));
       if (novas.length) await remoto("adicionar", { entregas: novas });
     }
+    // Se o grupo ainda não tem ponto de saída, usa o que estava marcado neste aparelho.
+    if (!dados.partida && partidaLocal) await remoto("config", { partida: partidaLocal });
     document.getElementById("gCodigo").value = "";
     salvar(); desenharGrupo(); desenhar(true);
     status("Pronto: você está na lista do grupo.");
