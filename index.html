@@ -97,6 +97,25 @@
 <main>
   <div id="painel">
 
+    <section id="secGrupo">
+      <h2>Lista do grupo</h2>
+      <p class="dica" id="grupoTexto"></p>
+      <div id="grupoEntrar">
+        <label for="gCodigo">Código do grupo</label>
+        <input id="gCodigo" placeholder="Peça o código ao responsável" autocomplete="off">
+        <button class="principal" id="gEntrar">Entrar na lista do grupo</button>
+      </div>
+      <div id="grupoDentro">
+        <button id="gAtualizar">↻ Atualizar lista</button>
+        <button id="gSair">Sair do grupo neste aparelho</button>
+      </div>
+      <details id="gAvancado"><summary class="dica">Configurar o servidor (só o responsável)</summary>
+        <label for="gServidor">Link do servidor (Apps Script, termina em /exec)</label>
+        <input id="gServidor" placeholder="https://script.google.com/macros/s/…/exec">
+        <button id="gSalvarServidor">Salvar link</button>
+      </details>
+    </section>
+
     <section>
       <h2>1. Ponto de saída</h2>
       <p class="dica" id="partidaTexto">Ainda não definido. É de onde saem as cestas (igreja, depósito, casa).</p>
@@ -184,6 +203,11 @@ function abrirCaixa(texto, { sim = "OK", nao = null, copia = null } = {}) {
 }
 const avisar = t => abrirCaixa(t);
 const perguntar = (t, sim = "Sim", nao = "Cancelar") => abrirCaixa(t, { sim, nao });
+
+// ---------- Lista do grupo (Planilha Google + Apps Script) ----------
+// Depois de implantar o Apps Script, cole aqui o link que termina em /exec.
+// O link sozinho não abre nada: o servidor só responde a quem manda o código do grupo.
+const SERVIDOR = "https://script.google.com/macros/s/AKfycbxD9ZUArR1SJOXhFdTgHxdqcVNvm89PyQZ0LQxVQgq_5uBbXhLT3EQgpsbV695SZVEH/exec";
 
 // ---------- Dados ----------
 const CHAVE = "rota-cestas-v1";
@@ -430,47 +454,114 @@ async function desenharRuas(caminho) {
   }
 }
 
+const ids = () => ({ ids: dados.entregas.map(e => e.id) });
 function acao(a, i) {
   const e = dados.entregas[i];
-  if (a === "feita") e.feita = !e.feita;
   if (a === "google") return window.open(linkGoogle(e), "_blank");
   if (a === "waze") return window.open(linkWaze(e), "_blank");
-  if (a === "mapa") return pedirToqueNoMapa((lat, lng) => { e.lat = lat; e.lng = lng; salvar(); desenhar(); });
-  if (a === "subir" && i > 0) [dados.entregas[i - 1], dados.entregas[i]] = [dados.entregas[i], dados.entregas[i - 1]];
-  if (a === "descer" && i < dados.entregas.length - 1) [dados.entregas[i + 1], dados.entregas[i]] = [dados.entregas[i], dados.entregas[i + 1]];
-  if (a === "remover") { perguntar(`Remover a entrega de ${e.nome || "sem nome"}?`, "Remover").then(ok => { if (ok) { dados.entregas.splice(i, 1); salvar(); desenhar(); } }); return; }
-  salvar(); desenhar();
+  if (a === "feita") { e.feita = !e.feita; return enviar("atualizar", { id: e.id, campos: { feita: e.feita } }); }
+  if (a === "mapa") return pedirToqueNoMapa((lat, lng) => { e.lat = lat; e.lng = lng; enviar("atualizar", { id: e.id, campos: { lat, lng } }); });
+  if (a === "subir" && i > 0) { [dados.entregas[i - 1], dados.entregas[i]] = [dados.entregas[i], dados.entregas[i - 1]]; return enviar("ordenar", ids()); }
+  if (a === "descer" && i < dados.entregas.length - 1) { [dados.entregas[i + 1], dados.entregas[i]] = [dados.entregas[i], dados.entregas[i + 1]]; return enviar("ordenar", ids()); }
+  if (a === "remover") {
+    perguntar(`Remover a entrega de ${e.nome || "sem nome"}?` + (noGrupo() ? "\n\nEla some da lista de todos do grupo." : ""), "Remover")
+      .then(ok => { if (ok) { dados.entregas.splice(i, 1); enviar("remover", { id: e.id }, "Entrega removida."); } });
+  }
 }
 
 function status(t) { document.getElementById("status").textContent = t; }
 
+function servidor() { return dados.servidor || SERVIDOR; }
+function noGrupo() { return !!(servidor() && dados.codigo); }
+async function remoto(acao, extra = {}) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 30000);
+  try {
+    const r = await fetch(servidor(), { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ codigo: dados.codigo, acao }, extra)), signal: ctl.signal });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.erro || "erro");
+    dados.entregas = j.entregas; dados.partida = j.partida; dados.voltar = j.voltar;
+    salvar(); desenhar();
+    return j;
+  } finally { clearTimeout(t); }
+}
+// Grava a mudança: sempre neste aparelho e, se estiver no grupo, também na planilha.
+async function enviar(acao, extra, msgOk) {
+  salvar(); desenhar();
+  if (!noGrupo()) { if (msgOk) status(msgOk); return true; }
+  status("Salvando na lista do grupo…");
+  try { await remoto(acao, extra); status(msgOk || "Salvo na lista do grupo."); return true; }
+  catch (err) {
+    status(err.message === "codigo" ? "O código do grupo não confere. Entre de novo." : "Não consegui salvar na lista do grupo (sem internet?). Tente de novo.");
+    puxar(true); return false;
+  }
+}
+let puxando = false;
+async function puxar(quieto) {
+  if (!noGrupo() || puxando) return;
+  puxando = true;
+  try { await remoto("listar"); if (!quieto) status("Lista do grupo atualizada."); }
+  catch (err) {
+    if (err.message === "codigo") { dados.codigo = ""; salvar(); desenharGrupo(); avisar("O código do grupo não confere. Digite de novo."); }
+    else if (!quieto) status("Sem conexão com a lista do grupo agora.");
+  } finally { puxando = false; }
+}
+function desenharGrupo() {
+  const tem = !!servidor(), dentro = noGrupo();
+  document.getElementById("grupoTexto").textContent = !tem
+    ? "Modo individual: a lista fica só neste aparelho. (O servidor do grupo ainda não foi configurado.)"
+    : dentro ? "✔ Você está na lista do grupo. O que você adicionar aparece para todos que têm o código."
+             : "Digite o código do grupo para ver e adicionar entregas na lista de todos.";
+  document.getElementById("grupoEntrar").style.display = tem && !dentro ? "" : "none";
+  document.getElementById("grupoDentro").style.display = dentro ? "" : "none";
+  document.getElementById("gAvancado").open = !tem;
+  document.getElementById("gServidor").value = dados.servidor || "";
+  // Na lista do grupo, "exemplo" e "apagar tudo" ficam escondidos para não bagunçar a lista de todos.
+  document.getElementById("exemplo").style.display = dentro ? "none" : "";
+  document.getElementById("limpar").style.display = dentro ? "none" : "";
+}
+
 // ---------- Botões ----------
-document.getElementById("partidaMapa").onclick = () => pedirToqueNoMapa((lat, lng) => { dados.partida = { lat, lng }; salvar(); desenhar(); });
+document.getElementById("partidaMapa").onclick = () => pedirToqueNoMapa((lat, lng) => { dados.partida = { lat, lng }; enviar("config", { partida: dados.partida }, "Ponto de saída marcado."); });
 document.getElementById("partidaGps").onclick = () => {
   if (!navigator.geolocation) return avisar("Este navegador não informa a localização.");
   status("Pegando sua localização…");
   navigator.geolocation.getCurrentPosition(
-    p => { dados.partida = { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }; salvar(); status(""); desenhar(true); },
+    p => { dados.partida = { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }; enviar("config", { partida: dados.partida }, "Ponto de saída marcado."); desenhar(true); },
     () => status("Não deu para pegar a localização. Use \"Marcar no mapa\"."), { enableHighAccuracy: true, timeout: 15000 });
 };
-document.getElementById("voltar").onchange = e => { dados.voltar = e.target.checked; salvar(); desenhar(); };
+document.getElementById("voltar").onchange = e => { dados.voltar = e.target.checked; enviar("config", { voltar: dados.voltar }); };
 document.getElementById("cidade").onchange = e => { dados.cidade = e.target.value.trim(); salvar(); };
 
-function novaEntrega() {
+// Lê o formulário (ainda não adiciona nada).
+function lerFormulario() {
   const nome = fNome.value.trim(), endereco = fEnd.value.trim(), obs = fObs.value.trim();
   if (!nome && !endereco) { avisar("Escreva pelo menos o nome ou o endereço."); return null; }
   const loc = lerLocal(fLocal.value);
   if (loc === "invalido") { avisar("Não entendi a localização. Cole algo como -15.47, -58.34 ou um link completo do Google Maps (links curtos maps.app.goo.gl não funcionam aqui: abra o link e copie o endereço completo)."); return null; }
-  const e = { id: id(), nome, endereco, obs, lat: loc ? loc.lat : null, lng: loc ? loc.lng : null, feita: false };
+  return { id: id(), nome, endereco, obs, lat: loc ? loc.lat : null, lng: loc ? loc.lng : null, feita: false };
+}
+// Pergunta antes de adicionar, para não acontecer por acidente.
+async function confirmarEAdicionar(e, noMapa) {
+  const quem = e.nome || e.endereco;
+  const onde = noMapa ? " no ponto marcado no mapa" : (e.lat == null ? "\n(ainda sem localização)" : "");
+  const grupo = noGrupo() ? "\n\nEla vai aparecer para todos do grupo." : "";
+  if (!await perguntar(`Adicionar a entrega de ${quem}${onde}?${grupo}`, "Sim, adicionar")) { status("Nada foi adicionado."); return false; }
   dados.entregas.push(e);
   fNome.value = fEnd.value = fObs.value = fLocal.value = "";
-  salvar(); desenhar();
-  return e;
+  await enviar("adicionar", { entrega: e }, `Entrega de ${quem} adicionada.`);
+  return true;
 }
-document.getElementById("adicionar").onclick = () => novaEntrega();
+document.getElementById("adicionar").onclick = () => { const e = lerFormulario(); if (e) confirmarEAdicionar(e, false); };
 document.getElementById("adicionarMapa").onclick = () => {
-  const e = novaEntrega();
-  if (e) pedirToqueNoMapa((lat, lng) => { e.lat = lat; e.lng = lng; salvar(); desenhar(); });
+  const e = lerFormulario();
+  if (!e) return;
+  pedirToqueNoMapa(async (lat, lng) => {
+    e.lat = lat; e.lng = lng;
+    const marca = temMapa ? L.marker([lat, lng], { icon: icone("?", "partida") }).addTo(mapa) : null;
+    await confirmarEAdicionar(e, true);
+    if (marca) mapa.removeLayer(marca);
+  });
 };
 
 document.getElementById("usarRuas").onchange = e => { dados.usarRuas = e.target.checked; salvar(); desenhar(); };
@@ -489,7 +580,8 @@ document.getElementById("organizar").onclick = async () => {
   const rota = melhorOrdem(com, dados.partida, dados.voltar, d);
   const depois = comprimento(rota, dados.partida, dados.voltar, d);
   dados.entregas = feitas.concat(rota, sem);
-  salvar(); desenhar(true);
+  desenhar(true);
+  await enviar("ordenar", ids());
   status(`Ordem organizada: cerca de ${fmt(depois)} km ${modo} (antes: ${fmt(antes)} km).` +
     (dados.partida ? "" : " Dica: defina o ponto de saída para a rota começar no lugar certo.") +
     (sem.length ? ` ${sem.length} sem localização ficaram no fim da lista.` : ""));
@@ -534,7 +626,7 @@ document.getElementById("buscar").onclick = async () => {
     try {
       const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&accept-language=pt-BR&q=${encodeURIComponent(q)}`);
       const j = await r.json();
-      if (j && j[0]) { e.lat = +(+j[0].lat).toFixed(6); e.lng = +(+j[0].lon).toFixed(6); achou++; salvar(); desenhar(); }
+      if (j && j[0]) { e.lat = +(+j[0].lat).toFixed(6); e.lng = +(+j[0].lon).toFixed(6); achou++; await enviar("atualizar", { id: e.id, campos: { lat: e.lat, lng: e.lng } }); }
       else falhou.push(e.nome || e.endereco);
     } catch (err) { falhou.push(e.nome || e.endereco); }
     await new Promise(res => setTimeout(res, 1100));
@@ -552,19 +644,22 @@ function lerLinhas(texto) {
     return l.split(sep).map(c => c.trim().replace(/^"|"$/g, ""));
   });
 }
-document.getElementById("importar").onclick = () => {
+document.getElementById("importar").onclick = async () => {
   const linhas = lerLinhas(colar.value);
   if (!linhas.length) return avisar("Cole as linhas da planilha na caixa acima.");
-  let n = 0;
+  const novas = [];
   for (const c of linhas) {
     if (/^nome$/i.test(c[0] || "")) continue; // pula o cabeçalho
     const lat = parseFloat((c[3] || "").replace(",", ".")), lng = parseFloat((c[4] || "").replace(",", "."));
     const ok = !isNaN(lat) && !isNaN(lng);
-    dados.entregas.push({ id: id(), nome: c[0] || "", endereco: c[1] || "", obs: c[2] || "", lat: ok ? lat : null, lng: ok ? lng : null, feita: false });
-    n++;
+    novas.push({ id: id(), nome: c[0] || "", endereco: c[1] || "", obs: c[2] || "", lat: ok ? lat : null, lng: ok ? lng : null, feita: false });
   }
-  colar.value = ""; salvar(); desenhar(true);
-  status(`${n} entregas adicionadas.`);
+  if (!novas.length) return;
+  if (!await perguntar(`Adicionar ${novas.length} entrega(s) da planilha?` + (noGrupo() ? "\n\nElas vão aparecer para todos do grupo." : ""), "Sim, adicionar")) return;
+  dados.entregas.push(...novas);
+  colar.value = "";
+  desenhar(true);
+  await enviar("adicionar", { entregas: novas }, `${novas.length} entregas adicionadas.`);
 };
 document.getElementById("exportar").onclick = () => {
   const cel = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -577,10 +672,13 @@ document.getElementById("exportar").onclick = () => {
   a.click();
 };
 document.getElementById("limpar").onclick = async () => {
+  if (noGrupo()) return;
   if (!await perguntar("Apagar TODAS as entregas e o ponto de saída deste aparelho? Isso não pode ser desfeito (a não ser que você tenha baixado a planilha).", "Apagar tudo")) return;
-  dados = novo(); salvar(); desenhar(); status("");
+  const servidorSalvo = dados.servidor;
+  dados = novo(); dados.servidor = servidorSalvo; salvar(); desenhar(); desenharGrupo(); status("");
 };
 document.getElementById("exemplo").onclick = async () => {
+  if (noGrupo()) return;
   if (dados.entregas.length && !await perguntar("Já existem entregas na lista. Juntar o exemplo com elas?", "Juntar")) return;
   // Pontos fictícios ao redor do centro de Araputanga (MT), só para teste.
   dados.partida = dados.partida || { lat: -15.4708, lng: -58.3425 };
@@ -624,7 +722,7 @@ function atualizarNaRua() {
   l2.textContent = `${i + 1}. ${e.nome || "(sem nome)"}`;
   l3.innerHTML = `<div style="font-size:14px;opacity:.9">${esc(e.endereco)}${e.obs ? " · " + esc(e.obs) : ""}</div>
     <button class="principal" id="nrFeita">✔ Entregue</button><button class="claro" id="nrGoogle">Google</button><button class="claro" id="nrWaze">Waze</button><button class="claro" onclick="pararSeguir()">■ Parar</button>`;
-  document.getElementById("nrFeita").onclick = () => { e.feita = true; salvar(); origemRota = null; desenhar(); };
+  document.getElementById("nrFeita").onclick = () => { e.feita = true; origemRota = null; enviar("atualizar", { id: e.id, campos: { feita: true } }, `${e.nome || "Entrega"}: entregue.`); };
   document.getElementById("nrGoogle").onclick = () => window.open(linkGoogle(e), "_blank");
   document.getElementById("nrWaze").onclick = () => window.open(linkWaze(e), "_blank");
 }
@@ -669,7 +767,42 @@ function pararSeguir() {
 }
 document.getElementById("seguir").onclick = () => vigia ? pararSeguir() : comecarSeguir();
 
+// ---------- Botões da lista do grupo ----------
+document.getElementById("gEntrar").onclick = async () => {
+  const c = document.getElementById("gCodigo").value.trim();
+  if (!c) return avisar("Digite o código do grupo.");
+  const proprias = dados.entregas.length;
+  if (proprias && !await perguntar(`Este aparelho tem ${proprias} entrega(s) só dele. Ao entrar no grupo, a lista daqui será trocada pela lista do grupo.\n\nSe quiser guardar, toque em Cancelar e use "Baixar planilha" antes.`, "Entrar mesmo assim")) return;
+  dados.codigo = c;
+  status("Entrando na lista do grupo…");
+  try {
+    await remoto("listar");
+    document.getElementById("gCodigo").value = "";
+    salvar(); desenharGrupo(); desenhar(true);
+    status("Pronto: você está na lista do grupo.");
+  } catch (err) {
+    dados.codigo = ""; salvar(); desenharGrupo();
+    avisar(err.message === "codigo" ? "Código errado. Confira com o responsável." : "Não consegui falar com o servidor do grupo. Verifique a internet e tente de novo.\n\n(" + err.message + ")");
+    status("");
+  }
+};
+document.getElementById("gAtualizar").onclick = () => puxar(false);
+document.getElementById("gSair").onclick = async () => {
+  if (!await perguntar("Sair da lista do grupo neste aparelho? A lista some daqui, mas continua guardada na planilha do grupo.", "Sair")) return;
+  dados.codigo = ""; dados.entregas = []; dados.partida = null;
+  salvar(); desenharGrupo(); desenhar(); status("Você saiu da lista do grupo.");
+};
+document.getElementById("gSalvarServidor").onclick = () => {
+  const v = document.getElementById("gServidor").value.trim();
+  if (v && !/^https:\/\/script\.google\.com\/.+\/exec$/.test(v)) return avisar("O link deve começar com https://script.google.com/ e terminar com /exec.");
+  dados.servidor = v; salvar(); desenharGrupo(); status(v ? "Link do servidor salvo." : "Link do servidor apagado.");
+};
+// Busca novidades do grupo a cada 30 segundos, com a página aberta.
+setInterval(() => { if (document.visibilityState === "visible" && !aoTocarMapa) puxar(true); }, 30000);
+
+desenharGrupo();
 desenhar(true);
+puxar(true);
 </script>
 </body>
 </html>
