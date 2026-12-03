@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rota das Cestas · Legendários Araputanga</title>
+<!-- Leaflet (mapa): licença BSD-2. Mapa de fundo: OpenStreetMap (ODbL). -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --verde:#c2410c; --verde-claro:#fdeee4; --cinza:#666; --borda:#ddd; --vermelho:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; font-size:16px; color:#222; background:#f6f7f6; }
+  header { background:#151515; color:#fff; padding:10px 16px; border-bottom:4px solid var(--verde); display:flex; align-items:center; gap:12px; }
+  .marca { width:46px; height:46px; flex:none; display:flex; align-items:center; justify-content:center; }
+  .marca img, .marca svg { max-width:46px; max-height:46px; }
+  header h1 { margin:0; font-size:20px; letter-spacing:.3px; }
+  header p { margin:4px 0 0; font-size:13px; opacity:.9; }
+  main { display:grid; grid-template-columns: 420px 1fr; height: calc(100vh - 70px); }
+  #painel { overflow-y:auto; padding:12px; border-right:1px solid var(--borda); background:#fff; }
+  #mapa { height:100%; }
+  @media (max-width: 800px) {
+    main { grid-template-columns: 1fr; height:auto; }
+    #mapa { height: 55vh; order:-1; }
+    #painel { border-right:none; }
+  }
+  section { border:1px solid var(--borda); border-radius:10px; padding:10px 12px; margin-bottom:12px; }
+  section h2 { font-size:16px; margin:0 0 8px; }
+  label { display:block; font-size:13px; color:var(--cinza); margin-top:6px; }
+  input, textarea, select { width:100%; padding:8px; font-size:15px; border:1px solid #ccc; border-radius:6px; }
+  textarea { min-height:90px; font-family: inherit; }
+  button { font-size:15px; padding:9px 12px; border-radius:8px; border:1px solid var(--verde); background:#fff; color:var(--verde); cursor:pointer; margin:6px 6px 0 0; }
+  button.principal { background:var(--verde); color:#fff; }
+  button.perigo { border-color:var(--vermelho); color:var(--vermelho); }
+  button:disabled { opacity:.5; cursor:default; }
+  .dica { font-size:13px; color:var(--cinza); margin:6px 0 0; }
+  .aviso { background:#fff6e0; border:1px solid #f0d48a; border-radius:8px; padding:8px; font-size:13px; margin-top:8px; }
+  #status { font-size:14px; margin:6px 0; min-height:1em; }
+  ol#lista { list-style:none; padding:0; margin:0; }
+  ol#lista li { border:1px solid var(--borda); border-radius:10px; padding:8px; margin-bottom:8px; display:flex; gap:8px; align-items:flex-start; }
+  ol#lista li.feita { background:var(--verde-claro); opacity:.75; }
+  ol#lista li.feita .nome { text-decoration: line-through; }
+  ol#lista li.sem-local { border-color:#f0d48a; background:#fffaf0; }
+  .num { background:var(--verde); color:#fff; border-radius:50%; min-width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:14px; }
+  li.feita .num { background:#999; }
+  .info { flex:1; min-width:0; }
+  .nome { font-weight:600; }
+  .end { font-size:14px; color:#444; }
+  .obs { font-size:13px; color:var(--cinza); }
+  .acoes button { font-size:13px; padding:5px 8px; margin:4px 4px 0 0; }
+  .resumo { font-size:14px; margin:4px 0 8px; }
+  .marcador { background:var(--verde); color:#fff; border:2px solid #fff; border-radius:50%; width:28px; height:28px; line-height:24px; text-align:center; font-weight:bold; font-size:13px; box-shadow:0 1px 4px rgba(0,0,0,.4); }
+  .marcador.feita { background:#999; }
+  .marcador.partida { background:#1a5fb4; }
+  .modo-mapa #mapa { cursor: crosshair; }
+  #faixaMapa { display:none; position:fixed; left:50%; top:70px; transform:translateX(-50%); background:#1a5fb4; color:#fff; padding:8px 14px; border-radius:20px; z-index:1000; font-size:14px; }
+  .modo-mapa #faixaMapa { display:block; }
+  #naRua { display:none; position:fixed; left:0; right:0; bottom:0; background:#151515; color:#fff; padding:10px 14px; z-index:1500; box-shadow:0 -2px 10px rgba(0,0,0,.4); }
+  #naRua.ativo { display:block; }
+  #naRua .linha1 { font-size:13px; opacity:.8; }
+  #naRua .linha2 { font-size:17px; font-weight:600; margin:2px 0; }
+  #naRua button { margin:6px 6px 0 0; }
+  #naRua button.claro { background:#fff; }
+  .seguindo main { padding-bottom: 150px; }
+  #caixa { display:none; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:2000; align-items:center; justify-content:center; padding:16px; }
+  #caixa.aberta { display:flex; }
+  #caixa > div { background:#fff; border-radius:12px; padding:16px; max-width:440px; width:100%; box-shadow:0 4px 20px rgba(0,0,0,.3); }
+  #caixaTexto { white-space:pre-line; margin:0 0 8px; }
+  #caixaCopia { display:none; min-height:160px; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">
+    <svg viewBox="0 0 64 64" width="44" height="44" aria-label="Bandeira">
+      <rect x="14" y="6" width="4" height="54" rx="2" fill="#ddd"/>
+      <path fill="#f26a1b" d="M18 9c10-4 18 4 28 0 4-1.6 7-3 9-4v26c-2 1-5 2.4-9 4-10 4-18-4-28 0z"/>
+    </svg>
+  </div>
+  <div>
+    <h1>Rota das Cestas</h1>
+    <p>Legendários Araputanga · Ministério Rede Ágape</p>
+  </div>
+</header>
+<div id="faixaMapa">Toque no mapa para marcar o local · <a href="#" id="cancelarMapa" style="color:#fff">cancelar</a></div>
+<div id="caixa" role="dialog" aria-modal="true"><div>
+  <p id="caixaTexto"></p>
+  <textarea id="caixaCopia" readonly></textarea>
+  <button class="principal" id="caixaSim">OK</button>
+  <button id="caixaNao">Cancelar</button>
+</div></div>
+<div id="naRua">
+  <div class="linha1" id="naRua1"></div>
+  <div class="linha2" id="naRua2"></div>
+  <div id="naRua3"></div>
+</div>
+<main>
+  <div id="painel">
+
+    <section>
+      <h2>1. Ponto de saída</h2>
+      <p class="dica" id="partidaTexto">Ainda não definido. É de onde saem as cestas (igreja, depósito, casa).</p>
+      <button id="partidaMapa">Marcar no mapa</button>
+      <button id="partidaGps">Usar onde estou agora</button>
+      <label><input type="checkbox" id="voltar" style="width:auto"> Voltar ao ponto de saída no final</label>
+    </section>
+
+    <section>
+      <h2>2. Nova entrega</h2>
+      <label for="fNome">Nome de quem recebe</label>
+      <input id="fNome" placeholder="Ex.: Dona Maria">
+      <label for="fEnd">Endereço</label>
+      <input id="fEnd" placeholder="Ex.: Rua das Flores, 120, Centro">
+      <label for="fObs">Observação (opcional)</label>
+      <input id="fObs" placeholder="Ex.: portão azul, ligar antes">
+      <label for="fLocal">Localização (opcional se usar a busca)</label>
+      <input id="fLocal" placeholder="Cole aqui: -15.47, -58.34  ou um link do Google Maps">
+      <button class="principal" id="adicionar">Adicionar</button>
+      <button id="adicionarMapa">Adicionar e marcar no mapa</button>
+      <p class="dica">Três jeitos de dar a localização: colar as coordenadas ou um link do Google Maps, tocar no mapa, ou deixar em branco e usar "Buscar endereços" lá embaixo.</p>
+    </section>
+
+    <section>
+      <h2>3. Entregas</h2>
+      <div class="resumo" id="resumo"></div>
+      <button class="principal" id="organizar">Organizar a melhor ordem</button>
+      <label><input type="checkbox" id="usarRuas" style="width:auto"> Usar as ruas de verdade (serviço gratuito OSRM; envia só as coordenadas, sem nomes)</label>
+      <div id="status"></div>
+      <ol id="lista"></ol>
+      <button id="buscar">Buscar endereços sem localização</button>
+      <p class="dica">A busca usa o serviço gratuito do OpenStreetMap. O texto do endereço sai do seu aparelho (o nome da pessoa não). Ela pede para confirmar antes.</p>
+      <label for="cidade">Cidade (ajuda a busca a achar o lugar certo)</label>
+      <input id="cidade" placeholder="Ex.: Araputanga, MT">
+    </section>
+
+    <section>
+      <h2>4. Mandar para o entregador</h2>
+      <button class="principal" id="googleRota">Abrir rota no Google Maps</button>
+      <button id="copiar">Copiar lista para o WhatsApp</button>
+      <p class="dica">O Google Maps aceita até 9 paradas por vez. Se houver mais, a rota é dividida em partes (Parte 1, Parte 2…). Em cada entrega também há botões "Google" e "Waze" para ir só até ela.</p>
+      <div id="partes"></div>
+    </section>
+
+    <section>
+      <h2>5. Na rua: seguir no mapa</h2>
+      <button class="principal" id="seguir">▶ Começar as entregas (seguir minha posição)</button>
+      <p class="dica">Mostra você no mapa (bolinha azul), desenha o caminho pelas ruas até as próximas casas e o rastro por onde já passou. A tela fica acesa enquanto estiver seguindo. No celular, o GPS só funciona com a página publicada na internet (endereço https). Sua posição não é enviada a ninguém; só as coordenadas vão ao OSRM para desenhar o caminho.</p>
+    </section>
+
+    <section>
+      <h2>Planilha e cópia de segurança</h2>
+      <label for="colar">Colar da planilha (colunas: nome, endereço, observação, latitude, longitude; as duas últimas podem ficar vazias)</label>
+      <textarea id="colar" placeholder="Dona Maria	Rua das Flores, 120	portão azul&#10;Seu João	Av. Brasil, 900"></textarea>
+      <button id="importar">Adicionar da planilha</button>
+      <button id="exportar">Baixar planilha (CSV)</button>
+      <button id="exemplo">Carregar exemplo</button>
+      <button class="perigo" id="limpar">Apagar tudo</button>
+      <p class="dica">Os dados ficam guardados só neste navegador, neste aparelho. Baixe a planilha de vez em quando como cópia de segurança.</p>
+    </section>
+
+    <div class="aviso">
+      <b>Bom saber:</b> com "Usar as ruas de verdade" marcado, a ordem e o desenho seguem as ruas do mapa do OpenStreetMap. Se o serviço gratuito estiver fora do ar, a página volta para a distância em linha reta e avisa. Ruas novas ou de terra podem faltar no mapa.
+    </div>
+  </div>
+  <div id="mapa"></div>
+</main>
+
+<script>
+// ---------- Avisos e perguntas dentro da página ----------
+// (Não usa as janelinhas do navegador: alguns navegadores embutidos as respondem sozinhos.)
+function abrirCaixa(texto, { sim = "OK", nao = null, copia = null } = {}) {
+  return new Promise(resolve => {
+    const caixa = document.getElementById("caixa"), bSim = document.getElementById("caixaSim"), bNao = document.getElementById("caixaNao"),
+          area = document.getElementById("caixaCopia");
+    document.getElementById("caixaTexto").textContent = texto;
+    bSim.textContent = sim;
+    bNao.style.display = nao ? "" : "none"; if (nao) bNao.textContent = nao;
+    area.style.display = copia ? "block" : "none"; area.value = copia || "";
+    caixa.classList.add("aberta");
+    if (copia) { area.focus(); area.select(); } else bSim.focus();
+    const fim = r => { caixa.classList.remove("aberta"); bSim.onclick = bNao.onclick = null; resolve(r); };
+    bSim.onclick = () => fim(true); bNao.onclick = () => fim(false);
+  });
+}
+const avisar = t => abrirCaixa(t);
+const perguntar = (t, sim = "Sim", nao = "Cancelar") => abrirCaixa(t, { sim, nao });
+
+// ---------- Dados ----------
+const CHAVE = "rota-cestas-v1";
+let dados = carregar();
+function carregar() {
+  try { return JSON.parse(localStorage.getItem(CHAVE)) || novo(); } catch (e) { return novo(); }
+}
+function novo() { return { partida: null, voltar: false, cidade: "Araputanga, MT", entregas: [], buscaAceita: false, usarRuas: true }; }
+let avisouSalvar = false;
+function salvar() {
+  try { localStorage.setItem(CHAVE, JSON.stringify(dados)); }
+  catch (e) { if (!avisouSalvar) { avisouSalvar = true; avisar("Este navegador não deixou guardar os dados (aba anônima?). Funciona, mas some ao fechar. Baixe a planilha antes de sair."); } }
+}
+function id() { return Math.random().toString(36).slice(2, 10); }
+
+// ---------- Mapa ----------
+// Se a internet falhar e o mapa não carregar, a lista continua funcionando.
+const temMapa = typeof L !== "undefined";
+if (!temMapa) {
+  document.getElementById("mapa").innerHTML = '<p style="padding:20px">O mapa não carregou (sem internet?). A lista, a ordem e os links continuam funcionando.</p>';
+  window.L = { divIcon: () => null, marker: () => ({ bindPopup() { return this; }, addTo() { return this; } }),
+               polyline: () => ({ addTo() { return this; } }), circleMarker: () => ({ addTo() { return this; } }) };
+}
+const semMapa = { setView() { return this; }, on() {}, removeLayer() {}, fitBounds() {}, panTo() {} };
+const mapa = temMapa ? L.map("mapa").setView([-15.4708, -58.3425], 14) : semMapa;
+if (temMapa) L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: '&copy; colaboradores do <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+}).addTo(mapa);
+const camada = temMapa ? L.layerGroup().addTo(mapa) : { clearLayers() {} };
+let linha = null;
+
+function icone(texto, classe) {
+  return L.divIcon({ className: "", html: `<div class="marcador ${classe || ""}">${texto}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+}
+
+// Modo "tocar no mapa"
+let aoTocarMapa = null;
+function pedirToqueNoMapa(fn) {
+  aoTocarMapa = fn;
+  document.body.classList.add("modo-mapa");
+  if (window.innerWidth <= 800) document.getElementById("mapa").scrollIntoView({ behavior: "smooth" });
+}
+function sairModoMapa() { aoTocarMapa = null; document.body.classList.remove("modo-mapa"); }
+mapa.on("click", e => {
+  if (!aoTocarMapa) return;
+  const fn = aoTocarMapa; sairModoMapa();
+  fn(+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6));
+});
+document.getElementById("cancelarMapa").onclick = e => { e.preventDefault(); sairModoMapa(); };
+
+// ---------- Ler coordenadas ou link do Google Maps ----------
+function lerLocal(texto) {
+  texto = (texto || "").trim();
+  if (!texto) return null;
+  const padroes = [
+    /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/,          // .../@-23.5,-46.6,17z
+    /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,          // ...!3d-23.5!4d-46.6
+    /[?&](?:q|query|ll|destination)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/,
+    /^\s*(-?\d+(?:[.,]\d+)?)\s*[,; ]\s*(-?\d+(?:[.,]\d+)?)\s*$/ // -23.55, -46.63
+  ];
+  for (const p of padroes) {
+    const m = texto.replace(/%2C/gi, ",").match(p);
+    if (m) {
+      const lat = parseFloat(m[1].replace(",", ".")), lng = parseFloat(m[2].replace(",", "."));
+      if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng };
+    }
+  }
+  return "invalido";
+}
+
+// ---------- Distância e ordem ----------
+function dist(a, b) { // km em linha reta (fórmula de Haversine)
+  const R = 6371, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function comprimento(rota, inicio, voltar, d = dist) {
+  let t = 0, ant = inicio;
+  for (const p of rota) { if (ant) t += d(ant, p); ant = p; }
+  if (voltar && inicio && rota.length) t += d(rota[rota.length - 1], inicio);
+  return t;
+}
+// 1) vizinho mais próximo; 2) melhoria "2-opt" (desfaz cruzamentos)
+function melhorOrdem(pontos, inicio, voltar, d = dist) {
+  if (pontos.length < 2) return pontos.slice();
+  const resto = pontos.slice(), rota = [];
+  let atual = inicio || resto.shift();
+  if (!inicio) rota.push(atual);
+  while (resto.length) {
+    let mi = 0;
+    for (let i = 1; i < resto.length; i++) if (d(atual, resto[i]) < d(atual, resto[mi])) mi = i;
+    atual = resto.splice(mi, 1)[0]; rota.push(atual);
+  }
+  let melhorou = true, voltas = 0;
+  while (melhorou && voltas++ < 200) {
+    melhorou = false;
+    for (let i = 0; i < rota.length - 1; i++) {
+      for (let k = i + 1; k < rota.length; k++) {
+        const nova = rota.slice(0, i).concat(rota.slice(i, k + 1).reverse(), rota.slice(k + 1));
+        if (comprimento(nova, inicio, voltar, d) + 1e-9 < comprimento(rota, inicio, voltar, d)) { rota.splice(0, rota.length, ...nova); melhorou = true; }
+      }
+    }
+  }
+  return rota;
+}
+
+// ---------- Ruas de verdade (OSRM: serviço gratuito de rotas sobre o mapa do OpenStreetMap) ----------
+// Envia só coordenadas (números), nunca nomes ou endereços escritos.
+const OSRM = "https://router.project-osrm.org";
+const cc = p => `${(+p.lng).toFixed(6)},${(+p.lat).toFixed(6)}`;
+async function pedirOSRM(url) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
+  try { const r = await fetch(url, { signal: ctl.signal }); const j = await r.json(); if (j.code !== "Ok") throw new Error(j.code); return j; }
+  finally { clearTimeout(t); }
+}
+async function distanciaRuas(pts) { // devolve uma função d(a,b) em km pelas ruas
+  const j = await pedirOSRM(`${OSRM}/table/v1/driving/${pts.map(cc).join(";")}?annotations=distance`);
+  const idx = new Map(pts.map((p, i) => [p, i]));
+  return (a, b) => { const v = j.distances[idx.get(a)]?.[idx.get(b)]; return v == null ? dist(a, b) * 1.4 : v / 1000; };
+}
+const cacheRuas = new Map();
+async function caminhoRuas(pts) { // devolve { linha: [[lat,lng]...], km }
+  const chave = pts.map(cc).join(";");
+  if (cacheRuas.has(chave)) return cacheRuas.get(chave);
+  let linhaT = [], m = 0;
+  for (let i = 0; i < pts.length - 1; i += 24) {
+    const bloco = pts.slice(i, i + 25);
+    const j = await pedirOSRM(`${OSRM}/route/v1/driving/${bloco.map(cc).join(";")}?overview=full&geometries=geojson&continue_straight=false`);
+    linhaT = linhaT.concat(j.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]));
+    m += j.routes[0].distance;
+  }
+  const res = { linha: linhaT, km: m / 1000 };
+  cacheRuas.set(chave, res);
+  return res;
+}
+
+// ---------- Links de navegação ----------
+const ll = p => `${p.lat},${p.lng}`;
+function linkGoogle(p) { return `https://www.google.com/maps/dir/?api=1&destination=${ll(p)}&travelmode=driving`; }
+function linkWaze(p) { return `https://waze.com/ul?ll=${ll(p)}&navigate=yes`; }
+function partesGoogle() {
+  const pend = dados.entregas.filter(e => e.lat != null && !e.feita);
+  const partes = [];
+  let origem = dados.partida;
+  for (let i = 0; i < pend.length; i += 9) {
+    const bloco = pend.slice(i, i + 9);
+    const fim = i + 9 >= pend.length;
+    let destino = bloco[bloco.length - 1], meio = bloco.slice(0, -1);
+    if (fim && dados.voltar && dados.partida) { destino = dados.partida; meio = bloco; }
+    let url = `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${ll(destino)}`;
+    if (origem) url += `&origin=${ll(origem)}`;
+    if (meio.length) url += `&waypoints=${encodeURIComponent(meio.map(ll).join("|"))}`;
+    partes.push({ url, de: i + 1, ate: i + bloco.length });
+    origem = bloco[bloco.length - 1];
+  }
+  return partes;
+}
+
+// ---------- Desenhar ----------
+function esc(s) { return String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function desenhar(ajustar) {
+  document.getElementById("voltar").checked = !!dados.voltar;
+  document.getElementById("cidade").value = dados.cidade || "";
+  document.getElementById("partidaTexto").textContent = dados.partida
+    ? `Definido (${dados.partida.lat}, ${dados.partida.lng}).` : "Ainda não definido. É de onde saem as cestas (igreja, depósito, casa).";
+
+  const lista = document.getElementById("lista");
+  lista.innerHTML = "";
+  camada.clearLayers();
+  const caminho = [];
+  const origem = (vigia && posAtual) ? posAtual : dados.partida;
+  if (dados.partida) L.marker([dados.partida.lat, dados.partida.lng], { icon: icone("S", "partida"), title: "Saída" }).bindPopup("Ponto de saída").addTo(camada);
+  if (origem) caminho.push([origem.lat, origem.lng]);
+  let n = 0;
+  dados.entregas.forEach((e, i) => {
+    n++;
+    const tem = e.lat != null;
+    const li = document.createElement("li");
+    li.className = (e.feita ? "feita " : "") + (tem ? "" : "sem-local");
+    li.innerHTML = `
+      <div class="num">${n}</div>
+      <div class="info">
+        <div class="nome">${esc(e.nome) || "(sem nome)"}</div>
+        <div class="end">${esc(e.endereco)}</div>
+        ${e.obs ? `<div class="obs">${esc(e.obs)}</div>` : ""}
+        ${tem ? "" : `<div class="obs" style="color:#9a6700">Sem localização: toque em "Marcar no mapa" ou use a busca.</div>`}
+        <div class="acoes">
+          <button data-a="feita">${e.feita ? "Desfazer" : "✔ Entregue"}</button>
+          ${tem ? `<button data-a="google">Google</button><button data-a="waze">Waze</button>` : ""}
+          <button data-a="mapa">Marcar no mapa</button>
+          <button data-a="subir" title="Subir">↑</button><button data-a="descer" title="Descer">↓</button>
+          <button data-a="remover" class="perigo">Remover</button>
+        </div>
+      </div>`;
+    li.querySelectorAll("button").forEach(b => b.onclick = () => acao(b.dataset.a, i));
+    lista.appendChild(li);
+    if (tem) {
+      L.marker([e.lat, e.lng], { icon: icone(n, e.feita ? "feita" : ""), title: e.nome })
+        .bindPopup(`<b>${n}. ${esc(e.nome)}</b><br>${esc(e.endereco)}`).addTo(camada);
+      if (!e.feita) caminho.push([e.lat, e.lng]);
+    }
+  });
+  if (dados.voltar && dados.partida && caminho.length > 1) caminho.push([dados.partida.lat, dados.partida.lng]);
+  if (linha) mapa.removeLayer(linha);
+  linha = caminho.length > 1 ? L.polyline(caminho, { color: "#c2410c", weight: 3, opacity: .6, dashArray: "6 6" }).addTo(mapa) : null;
+  if (ajustar && caminho.length) mapa.fitBounds(caminho, { padding: [40, 40], maxZoom: 16 });
+  desenharRuas(caminho);
+  atualizarNaRua();
+
+  const total = dados.entregas.length, feitas = dados.entregas.filter(e => e.feita).length;
+  const semLocal = dados.entregas.filter(e => e.lat == null).length;
+  const comLocal = dados.entregas.filter(e => e.lat != null);
+  const km = comprimento(comLocal.filter(e => !e.feita), dados.partida, dados.voltar);
+  document.getElementById("resumo").innerHTML = total
+    ? `<b>${feitas} de ${total}</b> entregues` + (semLocal ? ` · <span style="color:#9a6700">${semLocal} sem localização</span>` : "") +
+      (caminho.length > 1 ? ` · <span id="kmTexto">cerca de ${fmt(km)} km em linha reta</span>` : "")
+    : "Nenhuma entrega cadastrada ainda.";
+  document.getElementById("usarRuas").checked = dados.usarRuas !== false;
+
+  const partes = partesGoogle();
+  document.getElementById("partes").innerHTML = partes.length > 1
+    ? partes.map((p, k) => `<button onclick="window.open('${p.url}','_blank')">Parte ${k + 1} (entregas ${p.de} a ${p.ate} das pendentes)</button>`).join("")
+    : "";
+}
+
+function fmt(km) { return km.toFixed(1).replace(".", ","); }
+
+// Troca a linha reta pelo caminho das ruas (quando o serviço responde).
+let linhaRuas = null, pedidoRuas = 0;
+async function desenharRuas(caminho) {
+  if (linhaRuas) { mapa.removeLayer(linhaRuas); linhaRuas = null; }
+  if (dados.usarRuas === false || caminho.length < 2 || !temMapa) return;
+  const meu = ++pedidoRuas;
+  try {
+    const r = await caminhoRuas(caminho.map(([lat, lng]) => ({ lat, lng })));
+    if (meu !== pedidoRuas) return; // já veio um pedido mais novo
+    if (linha) { mapa.removeLayer(linha); linha = null; }
+    linhaRuas = L.polyline(r.linha, { color: "#c2410c", weight: 5, opacity: .85 }).addTo(mapa);
+    const k = document.getElementById("kmTexto"); if (k) k.textContent = `cerca de ${fmt(r.km)} km pelas ruas`;
+  } catch (err) {
+    if (meu === pedidoRuas) status("O serviço de ruas não respondeu agora; mostrando linhas retas.");
+  }
+}
+
+function acao(a, i) {
+  const e = dados.entregas[i];
+  if (a === "feita") e.feita = !e.feita;
+  if (a === "google") return window.open(linkGoogle(e), "_blank");
+  if (a === "waze") return window.open(linkWaze(e), "_blank");
+  if (a === "mapa") return pedirToqueNoMapa((lat, lng) => { e.lat = lat; e.lng = lng; salvar(); desenhar(); });
+  if (a === "subir" && i > 0) [dados.entregas[i - 1], dados.entregas[i]] = [dados.entregas[i], dados.entregas[i - 1]];
+  if (a === "descer" && i < dados.entregas.length - 1) [dados.entregas[i + 1], dados.entregas[i]] = [dados.entregas[i], dados.entregas[i + 1]];
+  if (a === "remover") { perguntar(`Remover a entrega de ${e.nome || "sem nome"}?`, "Remover").then(ok => { if (ok) { dados.entregas.splice(i, 1); salvar(); desenhar(); } }); return; }
+  salvar(); desenhar();
+}
+
+function status(t) { document.getElementById("status").textContent = t; }
+
+// ---------- Botões ----------
+document.getElementById("partidaMapa").onclick = () => pedirToqueNoMapa((lat, lng) => { dados.partida = { lat, lng }; salvar(); desenhar(); });
+document.getElementById("partidaGps").onclick = () => {
+  if (!navigator.geolocation) return avisar("Este navegador não informa a localização.");
+  status("Pegando sua localização…");
+  navigator.geolocation.getCurrentPosition(
+    p => { dados.partida = { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }; salvar(); status(""); desenhar(true); },
+    () => status("Não deu para pegar a localização. Use \"Marcar no mapa\"."), { enableHighAccuracy: true, timeout: 15000 });
+};
+document.getElementById("voltar").onchange = e => { dados.voltar = e.target.checked; salvar(); desenhar(); };
+document.getElementById("cidade").onchange = e => { dados.cidade = e.target.value.trim(); salvar(); };
+
+function novaEntrega() {
+  const nome = fNome.value.trim(), endereco = fEnd.value.trim(), obs = fObs.value.trim();
+  if (!nome && !endereco) { avisar("Escreva pelo menos o nome ou o endereço."); return null; }
+  const loc = lerLocal(fLocal.value);
+  if (loc === "invalido") { avisar("Não entendi a localização. Cole algo como -15.47, -58.34 ou um link completo do Google Maps (links curtos maps.app.goo.gl não funcionam aqui: abra o link e copie o endereço completo)."); return null; }
+  const e = { id: id(), nome, endereco, obs, lat: loc ? loc.lat : null, lng: loc ? loc.lng : null, feita: false };
+  dados.entregas.push(e);
+  fNome.value = fEnd.value = fObs.value = fLocal.value = "";
+  salvar(); desenhar();
+  return e;
+}
+document.getElementById("adicionar").onclick = () => novaEntrega();
+document.getElementById("adicionarMapa").onclick = () => {
+  const e = novaEntrega();
+  if (e) pedirToqueNoMapa((lat, lng) => { e.lat = lat; e.lng = lng; salvar(); desenhar(); });
+};
+
+document.getElementById("usarRuas").onchange = e => { dados.usarRuas = e.target.checked; salvar(); desenhar(); };
+document.getElementById("organizar").onclick = async () => {
+  const com = dados.entregas.filter(e => e.lat != null && !e.feita);
+  const feitas = dados.entregas.filter(e => e.feita);
+  const sem = dados.entregas.filter(e => e.lat == null && !e.feita);
+  if (com.length < 2) return status("Preciso de pelo menos 2 entregas pendentes com localização.");
+  let d = dist, modo = "em linha reta";
+  if (dados.usarRuas !== false) {
+    status("Consultando as ruas…");
+    try { d = await distanciaRuas((dados.partida ? [dados.partida] : []).concat(com)); modo = "pelas ruas"; }
+    catch (err) { modo = "em linha reta (o serviço de ruas não respondeu)"; }
+  }
+  const antes = comprimento(com, dados.partida, dados.voltar, d);
+  const rota = melhorOrdem(com, dados.partida, dados.voltar, d);
+  const depois = comprimento(rota, dados.partida, dados.voltar, d);
+  dados.entregas = feitas.concat(rota, sem);
+  salvar(); desenhar(true);
+  status(`Ordem organizada: cerca de ${fmt(depois)} km ${modo} (antes: ${fmt(antes)} km).` +
+    (dados.partida ? "" : " Dica: defina o ponto de saída para a rota começar no lugar certo.") +
+    (sem.length ? ` ${sem.length} sem localização ficaram no fim da lista.` : ""));
+};
+
+document.getElementById("googleRota").onclick = () => {
+  const partes = partesGoogle();
+  if (!partes.length) return avisar("Não há entregas pendentes com localização.");
+  if (partes.length > 1) avisar(`São ${partes.length} partes. Vou abrir a Parte 1; as outras ficam em botões logo abaixo.`);
+  window.open(partes[0].url, "_blank");
+};
+
+document.getElementById("copiar").onclick = async () => {
+  const pend = dados.entregas.filter(e => !e.feita);
+  if (!pend.length) return avisar("Não há entregas pendentes.");
+  let t = `*Rota das cestas* (${pend.length} entregas)\n\n`;
+  pend.forEach((e, k) => {
+    t += `*${k + 1}. ${e.nome || "(sem nome)"}*\n${e.endereco || ""}\n`;
+    if (e.obs) t += `Obs.: ${e.obs}\n`;
+    if (e.lat != null) t += `${linkGoogle(e)}\n`;
+    t += "\n";
+  });
+  try { await navigator.clipboard.writeText(t); avisar("Lista copiada! Abra o WhatsApp e cole na conversa com o entregador."); }
+  catch (err) { abrirCaixa("Não consegui copiar sozinho. Selecione o texto abaixo, copie e cole no WhatsApp:", { copia: t }); }
+};
+
+// ---------- Busca de endereços (Nominatim / OpenStreetMap) ----------
+document.getElementById("buscar").onclick = async () => {
+  const sem = dados.entregas.filter(e => e.lat == null && e.endereco);
+  if (!sem.length) return status("Todas as entregas com endereço já têm localização.");
+  if (!dados.buscaAceita) {
+    const ok = await perguntar("A busca envia o TEXTO DO ENDEREÇO (sem o nome da pessoa) para o serviço gratuito do OpenStreetMap (Nominatim), na internet.\n\nO serviço é gratuito, mas pede no máximo 1 busca por segundo, então pode demorar um pouco.\n\nContinuar?", "Continuar");
+    if (!ok) return;
+    dados.buscaAceita = true; salvar();
+  }
+  const btn = document.getElementById("buscar"); btn.disabled = true;
+  let achou = 0, falhou = [];
+  for (let k = 0; k < sem.length; k++) {
+    const e = sem[k];
+    status(`Buscando ${k + 1} de ${sem.length}: ${e.endereco}…`);
+    const q = [e.endereco, dados.cidade, "Brasil"].filter(Boolean).join(", ");
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&accept-language=pt-BR&q=${encodeURIComponent(q)}`);
+      const j = await r.json();
+      if (j && j[0]) { e.lat = +(+j[0].lat).toFixed(6); e.lng = +(+j[0].lon).toFixed(6); achou++; salvar(); desenhar(); }
+      else falhou.push(e.nome || e.endereco);
+    } catch (err) { falhou.push(e.nome || e.endereco); }
+    await new Promise(res => setTimeout(res, 1100));
+  }
+  btn.disabled = false;
+  desenhar(true);
+  status(`Encontrei ${achou} de ${sem.length}.` + (falhou.length ? ` Não achei: ${falhou.join("; ")}. Marque essas no mapa.` : "") +
+    " Confira no mapa se cada ponto caiu no lugar certo: a busca pode errar o número da casa.");
+};
+
+// ---------- Planilha ----------
+function lerLinhas(texto) {
+  return texto.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const sep = l.includes("\t") ? "\t" : (l.includes(";") ? ";" : ",");
+    return l.split(sep).map(c => c.trim().replace(/^"|"$/g, ""));
+  });
+}
+document.getElementById("importar").onclick = () => {
+  const linhas = lerLinhas(colar.value);
+  if (!linhas.length) return avisar("Cole as linhas da planilha na caixa acima.");
+  let n = 0;
+  for (const c of linhas) {
+    if (/^nome$/i.test(c[0] || "")) continue; // pula o cabeçalho
+    const lat = parseFloat((c[3] || "").replace(",", ".")), lng = parseFloat((c[4] || "").replace(",", "."));
+    const ok = !isNaN(lat) && !isNaN(lng);
+    dados.entregas.push({ id: id(), nome: c[0] || "", endereco: c[1] || "", obs: c[2] || "", lat: ok ? lat : null, lng: ok ? lng : null, feita: false });
+    n++;
+  }
+  colar.value = ""; salvar(); desenhar(true);
+  status(`${n} entregas adicionadas.`);
+};
+document.getElementById("exportar").onclick = () => {
+  const cel = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const linhas = [["nome", "endereco", "observacao", "latitude", "longitude", "entregue"]]
+    .concat(dados.entregas.map(e => [e.nome, e.endereco, e.obs, e.lat ?? "", e.lng ?? "", e.feita ? "sim" : "não"]));
+  const csv = "﻿" + linhas.map(l => l.map(cel).join(";")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `entregas-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+};
+document.getElementById("limpar").onclick = async () => {
+  if (!await perguntar("Apagar TODAS as entregas e o ponto de saída deste aparelho? Isso não pode ser desfeito (a não ser que você tenha baixado a planilha).", "Apagar tudo")) return;
+  dados = novo(); salvar(); desenhar(); status("");
+};
+document.getElementById("exemplo").onclick = async () => {
+  if (dados.entregas.length && !await perguntar("Já existem entregas na lista. Juntar o exemplo com elas?", "Juntar")) return;
+  // Pontos fictícios ao redor do centro de Araputanga (MT), só para teste.
+  dados.partida = dados.partida || { lat: -15.4708, lng: -58.3425 };
+  const ex = [
+    ["Família Exemplo 1", "Rua de teste, 10", "portão verde", -15.4672, -58.3386],
+    ["Família Exemplo 2", "Rua de teste, 20", "", -15.4771, -58.3482],
+    ["Família Exemplo 3", "Rua de teste, 30", "ligar antes", -15.4645, -58.3472],
+    ["Família Exemplo 4", "Rua de teste, 40", "", -15.4740, -58.3361],
+    ["Família Exemplo 5", "Rua de teste, 50", "fundos", -15.4688, -58.3529],
+    ["Família Exemplo 6", "Rua de teste, 60", "", -15.4795, -58.3416],
+    ["Família Exemplo 7", "Rua de teste, 70", "", -15.4615, -58.3416],
+    ["Família Exemplo 8", "Rua de teste, 80", "casa amarela", -15.4728, -58.3561],
+    ["Família Exemplo 9", "Rua de teste, 90", "", -15.4660, -58.3331],
+    ["Família Exemplo 10", "Rua de teste, 100", "", -15.4760, -58.3321],
+    ["Família Exemplo 11", "Rua de teste, 110", "", -15.4820, -58.3496],
+    ["Família Exemplo 12", "Rua de teste, 120", "", -15.4630, -58.3521]
+  ];
+  for (const [nome, endereco, obs, lat, lng] of ex) dados.entregas.push({ id: id(), nome, endereco, obs, lat, lng, feita: false });
+  salvar(); desenhar(true);
+  status("Exemplo carregado (12 entregas fictícias). Agora toque em \"Organizar a melhor ordem\".");
+};
+
+const fNome = document.getElementById("fNome"), fEnd = document.getElementById("fEnd"),
+      fObs = document.getElementById("fObs"), fLocal = document.getElementById("fLocal"),
+      colar = document.getElementById("colar");
+
+// ---------- Na rua: seguir a posição ----------
+let vigia = null, posAtual = null, marcaEu = null, rastro = [], linhaRastro = null, origemRota = null, ultimaRota = 0, telaAcesa = null;
+function proxima() { return dados.entregas.findIndex(e => !e.feita && e.lat != null); }
+function atualizarNaRua() {
+  const caixa = document.getElementById("naRua");
+  if (!vigia) { caixa.classList.remove("ativo"); document.body.classList.remove("seguindo"); return; }
+  caixa.classList.add("ativo"); document.body.classList.add("seguindo");
+  const i = proxima();
+  const l1 = document.getElementById("naRua1"), l2 = document.getElementById("naRua2"), l3 = document.getElementById("naRua3");
+  if (i < 0) { l1.textContent = "Tudo entregue!"; l2.textContent = "Deus abençoe o seu serviço. 🙏"; l3.innerHTML = `<button class="principal" onclick="pararSeguir()">Encerrar</button>`; return; }
+  const e = dados.entregas[i];
+  let distTxt = "esperando o GPS…";
+  if (posAtual) { const m = dist(posAtual, e) * 1000; distTxt = m < 60 ? "você chegou!" : (m < 1000 ? `${Math.round(m)} m` : `${fmt(m / 1000)} km`) + (m < 60 ? "" : " em linha reta"); }
+  l1.textContent = `Próxima entrega · ${distTxt}`;
+  l2.textContent = `${i + 1}. ${e.nome || "(sem nome)"}`;
+  l3.innerHTML = `<div style="font-size:14px;opacity:.9">${esc(e.endereco)}${e.obs ? " · " + esc(e.obs) : ""}</div>
+    <button class="principal" id="nrFeita">✔ Entregue</button><button class="claro" id="nrGoogle">Google</button><button class="claro" id="nrWaze">Waze</button><button class="claro" onclick="pararSeguir()">■ Parar</button>`;
+  document.getElementById("nrFeita").onclick = () => { e.feita = true; salvar(); origemRota = null; desenhar(); };
+  document.getElementById("nrGoogle").onclick = () => window.open(linkGoogle(e), "_blank");
+  document.getElementById("nrWaze").onclick = () => window.open(linkWaze(e), "_blank");
+}
+function aoMover(p) {
+  posAtual = { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) };
+  if (temMapa) {
+    const ponto = [posAtual.lat, posAtual.lng];
+    if (!marcaEu) marcaEu = L.circleMarker(ponto, { radius: 9, color: "#fff", weight: 3, fillColor: "#1a73e8", fillOpacity: 1 }).addTo(mapa);
+    else marcaEu.setLatLng(ponto);
+    const ult = rastro[rastro.length - 1];
+    if (!ult || dist({ lat: ult[0], lng: ult[1] }, posAtual) > 0.008) {
+      rastro.push(ponto);
+      if (!linhaRastro) linhaRastro = L.polyline(rastro, { color: "#1a73e8", weight: 4, opacity: .7 }).addTo(mapa);
+      else linhaRastro.setLatLngs(rastro);
+    }
+    mapa.panTo(ponto);
+  }
+  // Redesenha o caminho pelas ruas a partir de onde estou: no início e depois a cada 30 s, se andou mais de 50 m.
+  if (!origemRota || (dist(origemRota, posAtual) > 0.05 && Date.now() - ultimaRota > 30000)) {
+    origemRota = posAtual; ultimaRota = Date.now(); desenhar();
+  } else atualizarNaRua();
+}
+async function comecarSeguir() {
+  if (!navigator.geolocation) return avisar("Este navegador não informa a localização.");
+  vigia = navigator.geolocation.watchPosition(aoMover, err => {
+    pararSeguir();
+    avisar(err.code === 1
+      ? "O navegador não liberou a localização.\n\nNo celular isso só funciona com a página publicada na internet (endereço começando com https) e com a permissão de localização ligada."
+      : "Não deu para pegar a localização agora. Tente de novo num lugar aberto.");
+  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+  try { telaAcesa = await navigator.wakeLock?.request("screen"); } catch (e) {}
+  document.getElementById("seguir").textContent = "■ Parar de seguir";
+  if (temMapa) mapa.setView(posAtual ? [posAtual.lat, posAtual.lng] : mapa.getCenter(), 17);
+  desenhar();
+}
+function pararSeguir() {
+  if (vigia != null) navigator.geolocation.clearWatch(vigia);
+  vigia = null; origemRota = null;
+  try { telaAcesa?.release(); } catch (e) {}
+  document.getElementById("seguir").textContent = "▶ Começar as entregas (seguir minha posição)";
+  desenhar();
+}
+document.getElementById("seguir").onclick = () => vigia ? pararSeguir() : comecarSeguir();
+
+desenhar(true);
+</script>
+</body>
+</html>
